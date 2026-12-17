@@ -2082,7 +2082,12 @@ def electron_check(
                 for name in ("latest-mac.yml", "latest.yml"):
                     try:
                         text = fetch(f"{base.rstrip('/')}/{name}")
-                    except Exception:  # noqa: BLE001 - 网络问题不该拖垮整页
+                    except Exception as exc:  # noqa: BLE001 - 网络问题不该拖垮整页
+                        # 连接超时 = 整台主机不可达；换文件名还是同一主机，再等一个超时
+                        # 只是白等（实测 BaiduNetdisk/Canva/Kimi Code 各 6s+6s=12s）。
+                        # 非超时错误（404/解析失败等）仍照常回退试第二个名字。
+                        if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower():
+                            break
                         continue
                     import re as _re
 
@@ -2461,10 +2466,56 @@ class SessionDeps:
     skills: Callable[[], list[dict[str, Any]]] = lambda: []
     uninstall_plan: Callable[..., dict[str, Any]] = lambda **_kwargs: {}
     uninstall_apply: Callable[..., dict[str, Any]] = lambda **_kwargs: {"status": "refused"}
-    updates_check: Callable[[], dict[str, Any]] = lambda: {"items": [], "count": 0, "notes": []}
+    updates_check: Callable[..., dict[str, Any]] = lambda: {"items": [], "count": 0, "notes": []}
     updates_apply: Callable[..., dict[str, Any]] = lambda **_kwargs: {"status": "refused", "groups": []}
     # 强制重查（绕过 120s 缓存）；不传就退回 updates_check。
     updates_refresh: Callable[[], dict[str, Any]] | None = None
+
+
+# 「更新」页检查的缓存（2026-12-17）：一次实测 27–31s，来回切页签不该重跑。
+UPDATES_CHECK_TTL_SECONDS = 120
+
+
+def _updates_check_cache_file(state_path: Path) -> Path:
+    return Path(state_path) / "updates-check-cache.json"
+
+
+def _read_updates_check_cache(state_path: Path) -> dict[str, Any] | None:
+    try:
+        entry = json.loads(_updates_check_cache_file(state_path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(entry, dict):
+        return None
+    checked_at = float(entry.get("checked_at") or 0)
+    age = time.time() - checked_at
+    if not (0 <= age <= UPDATES_CHECK_TTL_SECONDS):
+        return None
+    found = entry.get("found")
+    if not isinstance(found, dict):
+        return None
+    return {**found, "checked_at": checked_at, "cached": True}
+
+
+def _write_updates_check_cache(state_path: Path, found: dict[str, Any]) -> None:
+    path = _updates_check_cache_file(state_path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(
+            json.dumps({"checked_at": found.get("checked_at"), "found": found}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _invalidate_updates_check_cache(state_path: Path) -> None:
+    try:
+        _updates_check_cache_file(state_path).unlink()
+    except OSError:
+        pass
 
 
 def build_deps(
@@ -2605,36 +2656,47 @@ def build_deps(
     def updates_refresh() -> dict[str, Any]:
         return updates_report(state_root=state_path, force=True)
 
-    def updates_check() -> dict[str, Any]:
-        # Sparkle 应用（自带更新器）不走包管理器，得单独扫一遍 /Applications。
-        # 之前这里只返回 `discover_updates()`，页面上的"自带更新"组**永远是空的**
-        # （本机实测 sparkle_apps() 有 4 个，页面却一个都不显示，2026-10-21 核对发现）。
-        found = discover_updates()
-        try:
-            # 只把**确认有更新**的标出来（update_available），没更新的在页面上折叠掉。
-            found["sparkle"] = sparkle_check(sparkle_apps(home_path))
-        except Exception:  # noqa: BLE001 - 图标/plist 读坏了不该拖垮整个检查
-            found.setdefault("sparkle", [])
+    def updates_check(force: bool = False) -> dict[str, Any]:
+        """并行四段检查 + 120s 缓存（2026-12-17）。
 
-        # Electron 应用（自带 app-update.yml）也是独立通道：本机 9 个，
-        # Sparkle 一个都看不到（2026-10-23 用户指出"Steam 类 app 没检测上"后补的）。
-        try:
-            found["electron"] = electron_check(electron_apps(home_path))
-        except Exception:  # noqa: BLE001
-            found.setdefault("electron", [])
+        实测（本机）：discover 9.6s + sparkle 6.2s + electron 12.1s + appstore 2.9s，
+        原来串行共 27–31s；四段互不依赖 → 并行后 ≈ 最慢一段。
+        缓存：来回切页签不重跑；force=True（「重新检查」/⌘R）或过期才重扫。
+        """
+        if not force:
+            cached = _read_updates_check_cache(state_path)
+            if cached is not None:
+                return cached
 
-        # App Store（免登录通道）：mas 需要登录，这里用 itunes lookup 补上。
-        try:
-            found["appstore"] = appstore_check(appstore_apps(home_path))
-        except Exception:  # noqa: BLE001
-            found.setdefault("appstore", [])
+        def safe(fn, default):
+            try:
+                return fn()
+            except Exception:  # noqa: BLE001 - 单通道失败不该拖垮整个检查
+                return default
 
-        # 「无法自动检测」：装了、但四个通道都不覆盖的应用（Steam、Adobe、JetBrains…）。
-        # 必须列出来并说明原因——直接消失会让人以为漏扫（用户第一反应就是"你扫描有问题"）。
-        try:
-            found["undetectable"] = undetectable_apps(home_path, found)
-        except Exception:  # noqa: BLE001
-            found.setdefault("undetectable", [])
+        from concurrent.futures import ThreadPoolExecutor
+
+        # Sparkle / Electron / App Store 各自独立通道（detail 见原注释）；
+        # 并行跑，各自失败只回退自己的空列表。
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            base_future = pool.submit(discover_updates)
+            channel_futures = {
+                # 只把**确认有更新**的标出来（update_available），没更新的在页面上折叠掉。
+                "sparkle": pool.submit(safe, lambda: sparkle_check(sparkle_apps(home_path)), []),
+                # Electron 应用（自带 app-update.yml）也是独立通道：本机 9 个（2026-10-23 补）。
+                "electron": pool.submit(safe, lambda: electron_check(electron_apps(home_path)), []),
+                # App Store（免登录通道）：mas 需要登录，这里用 itunes lookup 补上。
+                "appstore": pool.submit(safe, lambda: appstore_check(appstore_apps(home_path)), []),
+            }
+            found = base_future.result()
+            for key, future in channel_futures.items():
+                found[key] = future.result()
+
+        # 「无法自动检测」依赖前三通道的结果，必须最后串行算。
+        found["undetectable"] = safe(lambda: undetectable_apps(home_path, found), [])
+        found["checked_at"] = time.time()
+        found["cached"] = False
+        _write_updates_check_cache(state_path, found)
         return found
 
     def updates_apply(
@@ -2649,7 +2711,10 @@ def build_deps(
             return {"status": "refused", "reason": "nothing selected", "groups": []}
         found = discover_updates()
         selected = select_updates(found["items"], ids)
-        return apply_updates(build_upgrade_plan(selected), dry_run=dry_run, should_stop=should_stop)
+        result = apply_updates(build_upgrade_plan(selected), dry_run=dry_run, should_stop=should_stop)
+        # 升级后旧快照不再可信：下次检查必须重扫（否则页面还挂着已升级的条目）。
+        _invalidate_updates_check_cache(state_path)
+        return result
 
     return SessionDeps(
         audit=audit,

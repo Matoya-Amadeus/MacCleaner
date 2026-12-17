@@ -48,14 +48,14 @@
 | `apps` | — | `{apps[],groups[],count}` | 每项 `{name,bundle_id,path,category,...}`；`groups` 按 macOS 官方分类排好序 |
 | `scan` | — | `{report{}}` | 内核原始审计报告（调试用） |
 | `review.payload` | — | `{candidates[],groups[],count,total_bytes}` | **分组已在核内**（系统数据/浏览器/App/开发工具/容器/你的文件/废纸篓） |
-| `updates.list` | — | `{items[],groups[],sparkle_updates[],sparkle_rest[],notes[]}` | 只把**确认有更新**的 Sparkle 放 `sparkle_updates` |
+| `updates.list` | `force?`（可选，`true` 绕过 120s 缓存重扫） | `{items[],groups[],sparkle_updates[],sparkle_rest[],notes[],checked_at,cached}` | 只把**确认有更新**的 Sparkle 放 `sparkle_updates`；`checked_at` 是数据时间（缓存命中时为上次真实扫描时刻） |
 | `orphans.list` | — | `{items[],groups[],count,total_bytes}` | 按 `~/Library/<子目录>` 分桶 |
 | `large.list` | — | `{items[],count,total_bytes,roots[],min_bytes}` | 按体积降序 |
 | `clean` | `approved_ids[]`,`selected_ids[]` | `{completion{},moved_count}` | **空 `approved_ids` 直接拒绝**；`completion` 给完成页口径（可恢复/实际释放/跳过/回执） |
 | （以上四个执行命令的公共字段） | — | `result{kind,title,count,bytes,failed_count,failures[],cancelled}` | `uninstall.apply` / `updates.apply` / `orphans.apply` / `clean` 都附 `result`，界面用同一张结果页 |
 | `uninstall.plan` | `path`（必需）,`bundle_id`,`name` | 卸载计划（`app`,`items[]`,`user_total_bytes`） | 只读，不删 |
 | `uninstall.apply` | `path`,`item_ids[]` | 执行结果 | **空 `item_ids` 直接拒绝** |
-| `updates.check` | — | `{items[],sparkle[],notes[]}` | 六源并行 + Sparkle appcast |
+| `updates.check` | `force?`（可选） | `{items[],sparkle[],notes[],checked_at,cached}` | 四段并行（包管理器/Sparkle/Electron/App Store）+ 120s 缓存（`2026-12-17` 优化） |
 | `updates.apply` | `ids[]` | 结果分组 | id 用 **`manager\|kind\|name`**（也兼容旧的数组下标）；空数组拒绝 |
 | `orphans.scan` | — | 残留报告 | |
 | `orphans.apply` | `paths[]` | 结果 | 传**路径**（内核 `orphans_clean(home, paths)`）；空数组拒绝 |
@@ -100,7 +100,7 @@
 | `disk` | 0.24 s | 目录体积走 `du`（8s 超时，拿多少算多少） |
 | `scan` | **1.9 s** | 冷缓存；有缓存后 ~0.7 s |
 | `uninstall.plan` | **3.4 s**（Safari） | 逐个目录核对残留 |
-| `updates.check` | **5.2 s** | 六源并行 + Sparkle appcast |
+| `updates.check` | **9.4 s**（四段并行，2026-12-17 实测；命中 120s 缓存 **0.1 s**） | 包管理器 / Sparkle / Electron / App Store 并行，最慢段决定总时长 |
 
 这几个数字就是"必须先发 `started`"的理由。
 

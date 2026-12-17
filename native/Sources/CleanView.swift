@@ -173,6 +173,7 @@ struct RecommendedView: View {
                 Button(language == "en" ? "Clean \(checked.count)" : "清理 \(checked.count) 项") {
                     confirming = true
                 }
+                .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .disabled(checked.isEmpty)
             }
@@ -457,7 +458,8 @@ struct RecommendedView: View {
                        "selected_ids": .array(approved.map { .string($0) }),
                        // 让**内核**也守一遍：没授权就不碰 Downloads/Desktop/Documents，
                        // 否则执行阶段一碰就弹系统授权框（界面过滤挡不住执行）。
-                       "skip_protected": .bool(!PermissionStore.shared.canScanProtected)]
+                       "skip_protected": .bool(!PermissionStore.shared.canScanProtected)],
+                timeout: 1800  // 清理可能搬大量文件；默认 120s 会误判超时
             )
             // 完成页数据由内核给（口径统一）：可恢复 / 实际释放 / 跳过原因。
             if let payload = result["completion"], let object = payload.objectValue {

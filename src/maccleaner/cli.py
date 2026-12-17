@@ -38,6 +38,11 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--include-hidden-home", action="store_true")
         p.add_argument("--json", action="store_true")
         p.add_argument("--markdown", action="store_true")
+        p.add_argument("--use-cache", action="store_true", help="reuse a fresh audit snapshot when available")
+        p.add_argument("--refresh", action="store_true", help="ignore and overwrite any cached snapshot")
+        p.add_argument("--cache-ttl", type=int, default=300, help="cache lifetime in seconds (default: 300)")
+        p.add_argument("--parallel", action="store_true", help="scan top-level directories in parallel")
+        p.add_argument("--workers", type=int, default=4, help="worker threads for --parallel (default: 4)")
 
     audit = sub.add_parser("audit", help="Scan and report without changing files")
     add_common(audit)
@@ -123,6 +128,11 @@ def _context_from_args(args: argparse.Namespace) -> StorageContext:
         profile=str(getattr(args, "profile", "generic")),
         state_root=state_root,
         require_explicit_plan=bool(getattr(args, "require_explicit_plan", False)),
+        use_cache=bool(getattr(args, "use_cache", False)),
+        cache_refresh=bool(getattr(args, "refresh", False)),
+        cache_ttl_seconds=int(getattr(args, "cache_ttl", 300)),
+        parallel_scan=bool(getattr(args, "parallel", False)),
+        scan_workers=int(getattr(args, "workers", 4)),
     )
 
 
@@ -297,5 +307,5 @@ def _native_app_path() -> Path | None:
     return None
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())

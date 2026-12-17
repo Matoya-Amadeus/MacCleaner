@@ -20,6 +20,15 @@ def swift(name: str) -> str:
 
 
 class NativeContractTests(unittest.TestCase):
+    def test_no_swift_source_exceeds_700_lines(self) -> None:
+        """单文件超 700 行就该按 struct 拆分（SoftwareView.swift 曾 737 行）。"""
+        oversized = []
+        for path in sorted(SOURCES.glob("*.swift")):
+            lines = len(path.read_text(encoding="utf-8").splitlines())
+            if lines > 700:
+                oversized.append(f"{path.name}={lines}")
+        self.assertEqual(oversized, [], f"超长 Swift 源文件: {oversized}")
+
     def test_protocol_version_is_checked_on_terminal_message(self) -> None:
         """契约要求界面按 `v` 做分支，不能拿到新版本内核还按旧结构硬解。"""
         text = swift("CoreClient.swift")

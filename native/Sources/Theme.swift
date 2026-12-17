@@ -54,6 +54,26 @@ enum Theme {
         static let chip: CGFloat = 8
         static let bar: CGFloat = 3
     }
+
+    // MARK: - 质感（精致化 2026-12-17）
+
+    /// 卡片投影：深色底上用高不透明黑做柔和抬升，亮色底降低强度。
+    /// 没有投影时所有卡片都"贴"在背景上，缺层次（用户 2026-12-17 反馈"太丑"）。
+    static func cardShadow(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.black.opacity(0.28) : Color.black.opacity(0.10)
+    }
+
+    /// 卡片顶部 1pt 高光：模拟光从上方来，给平面卡片一点体积。
+    static func cardHighlight(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.55)
+    }
+
+    /// 主操作按钮的青绿渐变：纯色胶囊太平，渐变更有"可点"的立体感。
+    static let buttonGradient = LinearGradient(
+        colors: [accent, accentDeep],
+        startPoint: .top,
+        endPoint: .bottom
+    )
 }
 
 // MARK: - 页面背景
@@ -111,9 +131,19 @@ struct CardBackground: ViewModifier {
         content
             .padding(padding)
             .background(Theme.cardFill(scheme), in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+            // 柔和投影：让卡片从背景里"浮"起来，而不是贴在同一平面。
+            .shadow(color: Theme.cardShadow(scheme), radius: 8, x: 0, y: 3)
+            // 渐变描边：顶部亮、底部暗，模拟上方来光，给平面一点体积感。
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.card)
-                    .strokeBorder(Theme.cardStroke(scheme), lineWidth: 1)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Theme.cardHighlight(scheme), Theme.cardStroke(scheme)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
             )
     }
 }
@@ -136,9 +166,13 @@ struct PageHeader<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 20, weight: .semibold))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 21, weight: .bold, design: .rounded))
+                    .kerning(0.4)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
             }
             Spacer(minLength: Theme.Space.m)
             trailing()
@@ -162,29 +196,37 @@ struct ChipPicker<Value: Hashable>: View {
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
     @Environment(\.colorScheme) private var scheme
+    @State private var hovered: Value?
 
     var body: some View {
         HStack(spacing: Theme.Space.s) {
             ForEach(options, id: \.value) { option in
                 let isOn = option.value == selection
+                let isHover = option.value == hovered
                 Button {
                     withAnimation(.easeOut(duration: 0.15)) { selection = option.value }
                 } label: {
                     Text(option.label)
                         .font(.system(size: 12.5, weight: isOn ? .semibold : .regular))
-                        .foregroundStyle(isOn ? Theme.accentText(scheme) : Color.secondary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
+                        .foregroundStyle(isOn ? Theme.accentText(scheme) : .primary.opacity(isHover ? 0.9 : 0.7))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
                         .background(
-                            isOn ? Theme.accentFill(scheme) : Theme.cardFill(scheme),
+                            isOn ? Theme.accentFill(scheme) : (isHover ? Theme.cardFill(scheme) : Color.clear),
                             in: RoundedRectangle(cornerRadius: Theme.Radius.chip)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: Theme.Radius.chip)
-                                .strokeBorder(isOn ? Theme.accent.opacity(0.45) : Color.clear, lineWidth: 1)
+                                .strokeBorder(
+                                    isOn ? Theme.accent.opacity(0.5) : (isHover ? Theme.cardStroke(scheme) : Color.clear),
+                                    lineWidth: 1
+                                )
                         )
                 }
                 .buttonStyle(.plain)
+                .onHover { inside in
+                    withAnimation(.easeOut(duration: 0.12)) { hovered = inside ? option.value : nil }
+                }
             }
             Spacer(minLength: 0)
         }
@@ -237,5 +279,34 @@ struct RowHoverModifier: ViewModifier {
 extension View {
     func rowHover(_ id: String, hoveringID: Binding<String?>) -> some View {
         modifier(RowHoverModifier(rowID: id, hoveringID: hoveringID))
+    }
+}
+
+/// 主操作按钮外观（清理/应用等）：青绿渐变 + 柔和投影 + hover 提亮。
+/// 系统默认的 `.borderedProminent` 是纯色胶囊，太平；这里统一成有立体感的主按钮。
+struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(Theme.buttonGradient)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(Color.white.opacity(hovered ? 0.32 : 0.16), lineWidth: 1)
+            )
+            .shadow(color: Theme.accent.opacity(configuration.isPressed ? 0.15 : 0.30),
+                    radius: configuration.isPressed ? 3 : 8, x: 0, y: configuration.isPressed ? 1 : 3)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(enabled ? 1 : 0.45)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .onHover { hovered = $0 }
     }
 }

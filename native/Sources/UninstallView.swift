@@ -576,7 +576,8 @@ struct BatchUninstallSheet: View {
                 let data = try await CoreClient.shared.request(
                     "uninstall.apply",
                     args: ["path": .string(plan.appPath),
-                           "item_ids": .array(ids.map { .string($0) })]
+                           "item_ids": .array(ids.map { .string($0) })],
+                    timeout: 1800
                 )
                 movedTotal += Int(data["moved_count"]?.intValue ?? 0)
                 let movedPaths = Set((data["moved"]?.arrayValue ?? []).compactMap { $0["path"]?.stringValue })

@@ -250,7 +250,8 @@ struct DiskView: View {
         measuring = true
         defer { measuring = false }
         do {
-            let data = try await CoreClient.shared.request("system.measure")
+            // 可能弹管理员授权框等用户输入密码，放宽超时。
+            let data = try await CoreClient.shared.request("system.measure", timeout: 1800)
             system = parseSystem(data)
             error = nil
         } catch {

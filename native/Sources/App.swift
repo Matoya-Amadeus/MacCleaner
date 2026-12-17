@@ -130,6 +130,8 @@ struct RootView: View {
     @AppStorage("appLanguage") private var language = AppLanguage.zh.rawValue
     /// 语言菜单：浮层由本视图渲染在最顶层（`popover` 在侧栏 inset 里不渲染，见 LanguagePicker 注释）。
     @State private var showLanguageMenu = false
+    /// 侧栏悬停项：给导航加 hover 反馈，选中项另加左侧强调竖条（精致化 2026-12-17）。
+    @State private var hoveredSidebar: SidebarItem? = nil
 
     var body: some View {
         // 不用 NavigationSplitView：它把两个子视图的 frame 持久化到 UserDefaults
@@ -243,9 +245,14 @@ struct RootView: View {
         List {
             ForEach(SidebarItem.allCases, id: \.self) { item in
                 Button {
-                    selection = item
+                    withAnimation(.easeOut(duration: 0.15)) { selection = item }
                 } label: {
-                    HStack(spacing: 9) {
+                    HStack(spacing: 10) {
+                        // 左侧强调竖条：只在选中时出现，一眼看清当前页（精致化 2026-12-17）。
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(Theme.accent)
+                            .frame(width: 3, height: 18)
+                            .opacity(selection == item ? 1 : 0)
                         Image(systemName: item.symbol)
                             .frame(width: 17)
                             .foregroundStyle(selection == item ? Theme.accentText(scheme) : .secondary)
@@ -254,17 +261,21 @@ struct RootView: View {
                             .foregroundStyle(selection == item ? Theme.accentText(scheme) : .primary)
                         Spacer(minLength: 0)
                     }
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 6)
                     .padding(.horizontal, 8)
-                    .contentShape(RoundedRectangle(cornerRadius: 7))
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
                 .listRowInsets(EdgeInsets(top: 1, leading: 2, bottom: 1, trailing: 6))
                 .listRowBackground(
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(selection == item ? Theme.accentFill(scheme) : Color.clear)
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(selection == item ? Theme.accentFill(scheme)
+                              : (hoveredSidebar == item ? Theme.cardFill(scheme) : Color.clear))
                         .padding(.horizontal, 4)
                 )
+                .onHover { inside in
+                    hoveredSidebar = inside ? item : nil
+                }
                 .listRowSeparator(.hidden)
                 .accessibilityAddTraits(selection == item ? [.isSelected] : [])
                 .accessibilityLabel(item.title)

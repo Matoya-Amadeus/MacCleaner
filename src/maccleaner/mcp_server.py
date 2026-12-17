@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from typing import Literal, Sequence
+from typing import Any, Literal, Sequence
 
 from .mcp_service import PlanValidationError, StorageService
 
@@ -12,7 +12,7 @@ class McpDependencyError(RuntimeError):
     """Raised when the optional MCP SDK is not installed."""
 
 
-def _load_fast_mcp():  # noqa: ANN202
+def _load_fast_mcp() -> Any:
     try:
         from mcp.server.fastmcp import FastMCP
     except ModuleNotFoundError as exc:
@@ -24,7 +24,7 @@ def _load_fast_mcp():  # noqa: ANN202
     return FastMCP
 
 
-def build_mcp_server(service: StorageService | None = None):  # noqa: ANN201
+def build_mcp_server(service: StorageService | None = None) -> Any:
     """Build a stdio-only MCP server around one canonical StorageService."""
     FastMCP = _load_fast_mcp()
     storage = service or StorageService()

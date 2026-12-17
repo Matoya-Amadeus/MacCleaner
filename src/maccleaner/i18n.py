@@ -40,7 +40,7 @@ TERMS: dict[str, tuple[str, str]] = {
     # ── 清理页条目名 ──
     "name.browser_cache": ("浏览器缓存", "Browser cache"),
     "name.user_caches": ("用户缓存", "User caches"),
-    "name.home_logs": ("Home logs", "Home logs"),
+    "name.home_logs": ("主目录日志", "Home logs"),
     "name.downloads": ("Downloads", "Downloads"),
 
     # ── 卸载页 kind ──

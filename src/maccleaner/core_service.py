@@ -439,15 +439,21 @@ class CoreService:
     def _updates_list(self, request_id: str, args: dict[str, Any], emit: Callable[..., None]) -> dict[str, Any]:
         """检查并给出**分组好的更新清单**（Sparkle 只保留确认有更新的）。"""
         emit({"id": request_id, "event": "started", "op": "updates.list"})
-        return updates_view(
-            self._call("updates_check", default={}) or {},
-            lang=str(args.get("lang") or "zh"),
-        )
+        # force=True：用户点「重新检查」/⌘R，绕过 120s 缓存强制重扫。
+        force = bool(args.get("force"))
+        found = (
+            self._call("updates_check", force=True, default={})
+            if force
+            else self._call("updates_check", default={})
+        ) or {}
+        return updates_view(found, lang=str(args.get("lang") or "zh"))
 
     # ---------- 更新 ----------
 
     def _updates_check(self, request_id: str, args: dict[str, Any], emit: Callable[..., None]) -> dict[str, Any]:
         emit({"id": request_id, "event": "started", "op": "updates.check"})
+        if bool(args.get("force")):
+            return self._call("updates_check", force=True, default={}) or {}
         return self._call("updates_check", default={}) or {}
 
     def _updates_apply(self, request_id: str, args: dict[str, Any], emit: Callable[..., None]) -> dict[str, Any]:

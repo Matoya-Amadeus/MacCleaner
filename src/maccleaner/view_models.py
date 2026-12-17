@@ -298,6 +298,9 @@ def updates_view(found: dict[str, Any], lang: str = "zh") -> dict[str, Any]:
         "undetectable": undetectable,
         "notes": [str(note) for note in (found.get("notes") or [])],
         "scope": str(found.get("scope") or ""),
+        # 数据时间基准：让界面能写"数据来自 HH:MM"（UX 评审要求每页有数据时间）。
+        "checked_at": float(found.get("checked_at") or 0),
+        "cached": bool(found.get("cached")),
     }
 
 

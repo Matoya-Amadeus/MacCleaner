@@ -23,6 +23,10 @@ actor CoreClient {
     /// 契约要求「界面按 v 做分支」：终态版本不匹配时必须明确报错，不能按旧结构硬解。
     static let supportedProtocolVersion: Int64 = 1
 
+    /// 默认请求超时（秒）：内核挂死时不能让界面永远转圈（2026-12-17）。
+    /// 长任务（清理/升级/管理员授权）在调用点传更大的 timeout。
+    static let defaultRequestTimeout: TimeInterval = 120
+
     private var process: Process?
     private var input: FileHandle?
     private var pending: [String: CheckedContinuation<JSONValue, Error>] = [:]
@@ -107,9 +111,13 @@ actor CoreClient {
     // MARK: - 请求
 
     /// 发一个命令，等终态。慢命令会先推 `started` 事件，界面据此显示进度。
+    ///
+    /// `timeout`：超时秒数；不传用 `defaultRequestTimeout`（120s）。
+    /// 长任务（清理 / 升级 / 管理员授权）在调用点传更大的值。
     func request(
         _ command: String,
         args: [String: JSONValue] = [:],
+        timeout: TimeInterval? = nil,
         onEvent: (@Sendable (CoreEvent) -> Void)? = nil
     ) async throws -> JSONValue {
         try startIfNeeded()
@@ -126,6 +134,14 @@ actor CoreClient {
             throw CoreFailure(code: "encode", message: "请求编码失败")
         }
 
+        let seconds = timeout ?? Self.defaultRequestTimeout
+        let timeoutTask = Task.detached { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if Task.isCancelled { return }
+            await self?.expire(id: id, seconds: seconds)
+        }
+        defer { timeoutTask.cancel() }
+
         return try await withCheckedThrowingContinuation { continuation in
             pending[id] = continuation
             if let onEvent { handlers[id] = onEvent }
@@ -137,6 +153,16 @@ actor CoreClient {
                 continuation.resume(throwing: error)
             }
         }
+    }
+
+    /// 请求超时：移除挂起的 continuation 并抛错（内核不回时界面不会永远转圈）。
+    private func expire(id: String, seconds: TimeInterval) {
+        guard let continuation = pending.removeValue(forKey: id) else { return }
+        handlers.removeValue(forKey: id)
+        continuation.resume(throwing: CoreFailure(
+            code: "timeout",
+            message: "内核超过 \(Int(seconds)) 秒未响应（可重试；如果反复超时请重启应用）"
+        ))
     }
 
     /// 请求取消正在执行的操作。**不等回复**：内核收到后会置标志，执行循环在下一项前退出。
